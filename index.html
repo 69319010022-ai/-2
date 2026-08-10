@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ระบบเช็คชื่อ & ตรวจเครื่องแต่งกาย</title>
+
+<!-- 1) Vue.js โหลดจาก CDN ไม่ต้อง npm install -->
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+
+<!-- 2) หน้าตา/สไตล์ทั้งหมดอยู่ไฟล์แยก -->
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div id="app">
+  <header class="topbar">
+    <h1 @click="view = 'home'">📋 ระบบเช็คชื่อเข้าแถว & ตรวจเครื่องแต่งกาย</h1>
+    <button v-if="view !== 'home'" class="btn-back" @click="view = 'home'">🏠 หน้าแรก</button>
+  </header>
+
+  <main>
+    <!-- ================= หน้าแรก: เมนู 3 อัน ================= -->
+    <section v-if="view === 'home'">
+      <p style="color:var(--muted)">เลือกเมนูที่ต้องการใช้งาน</p>
+      <div class="menu-grid">
+        <div class="menu-card" @click="openStudents">
+          <div class="menu-icon">🧑‍🎓</div>
+          <h2>จัดการข้อมูลนักเรียน</h2>
+          <p>เพิ่ม แก้ไข ลบ ข้อมูลนักเรียน</p>
+        </div>
+        <div class="menu-card" @click="openUniform">
+          <div class="menu-icon">👕</div>
+          <h2>จัดการการตรวจเครื่องแต่งกาย</h2>
+          <p>บันทึกผลตรวจเครื่องแต่งกายรายวัน</p>
+        </div>
+        <div class="menu-card" @click="openAttendance">
+          <div class="menu-icon">✅</div>
+          <h2>เช็คชื่อนักเรียน</h2>
+          <p>บันทึกการเข้าแถวรายวัน</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= จัดการข้อมูลนักเรียน (GET/POST/PUT/DELETE /api/students) ================= -->
+    <section v-if="view === 'students'">
+      <h2 class="page-title">🧑‍🎓 จัดการข้อมูลนักเรียน</h2>
+
+      <div v-if="studentError" class="alert alert-error">{{ studentError }}</div>
+
+      <div class="card">
+        <form class="form-grid" @submit.prevent="submitStudent">
+          <div class="field">
+            <label>รหัสนักเรียน</label>
+            <input v-model="studentForm.studentId" required :disabled="isEditingStudent" />
+          </div>
+          <div class="field">
+            <label>ชื่อ-สกุล</label>
+            <input v-model="studentForm.name" required />
+          </div>
+          <div class="field">
+            <label>ห้อง</label>
+            <input v-model="studentForm.class" required />
+          </div>
+          <div class="field" style="flex-direction:row; gap:8px;">
+            <button type="submit" class="btn btn-primary">{{ isEditingStudent ? 'บันทึกการแก้ไข' : 'เพิ่มนักเรียน' }}</button>
+            <button v-if="isEditingStudent" type="button" class="btn btn-ghost" @click="resetStudentForm">ยกเลิก</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <table v-if="students.length">
+          <thead>
+            <tr><th>รหัส</th><th>ชื่อ-สกุล</th><th>ห้อง</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="s in students" :key="s._id">
+              <td>{{ s.studentId }}</td>
+              <td>{{ s.name }}</td>
+              <td>{{ s.class }}</td>
+              <td class="actions">
+                <button class="btn btn-edit" @click="editStudent(s)">แก้ไข</button>
+                <button class="btn btn-delete" @click="removeStudent(s)">ลบ</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="empty-state">ยังไม่มีข้อมูลนักเรียน</p>
+      </div>
+    </section>
+
+    <!-- ================= จัดการการตรวจเครื่องแต่งกาย (GET/POST/PUT/DELETE /api/uniform-checks) ================= -->
+    <section v-if="view === 'uniform'">
+      <h2 class="page-title">👕 จัดการการตรวจเครื่องแต่งกาย</h2>
+
+      <div v-if="uniformError" class="alert alert-error">{{ uniformError }}</div>
+
+      <div class="card">
+        <form class="form-grid" @submit.prevent="submitUniform">
+          <div class="field">
+            <label>นักเรียน</label>
+            <select v-model="uniformForm.student" required>
+              <option value="" disabled>-- เลือกนักเรียน --</option>
+              <option v-for="s in students" :key="s._id" :value="s._id">{{ s.studentId }} - {{ s.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>วันที่</label>
+            <input type="date" v-model="uniformForm.date" required />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>รายการตรวจ</label>
+            <div class="checkbox-row">
+              <label><input type="checkbox" v-model="uniformForm.shirt" /> เสื้อ</label>
+              <label><input type="checkbox" v-model="uniformForm.pants" /> กางเกง/กระโปรง</label>
+              <label><input type="checkbox" v-model="uniformForm.shoes" /> รองเท้า</label>
+              <label><input type="checkbox" v-model="uniformForm.hair" /> ทรงผม</label>
+            </div>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>หมายเหตุ</label>
+            <input v-model="uniformForm.notes" placeholder="เช่น รองเท้าไม่ถูกระเบียบ" />
+          </div>
+          <div class="field" style="flex-direction:row; gap:8px;">
+            <button type="submit" class="btn btn-primary">{{ isEditingUniform ? 'บันทึกการแก้ไข' : 'บันทึกผลตรวจ' }}</button>
+            <button v-if="isEditingUniform" type="button" class="btn btn-ghost" @click="resetUniformForm">ยกเลิก</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <table v-if="uniformRecords.length">
+          <thead>
+            <tr><th>วันที่</th><th>นักเรียน</th><th>ผลตรวจ</th><th>หมายเหตุ</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="u in uniformRecords" :key="u._id">
+              <td>{{ u.date }}</td>
+              <td>{{ u.student ? (u.student.studentId + ' - ' + u.student.name) : '(ไม่พบข้อมูลนักเรียน)' }}</td>
+              <td><span class="badge" :class="u.passed ? 'badge-pass' : 'badge-fail'">{{ u.passed ? 'ผ่าน' : 'ไม่ผ่าน' }}</span></td>
+              <td>{{ u.notes || '-' }}</td>
+              <td class="actions">
+                <button class="btn btn-edit" @click="editUniform(u)">แก้ไข</button>
+                <button class="btn btn-delete" @click="removeUniform(u)">ลบ</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="empty-state">ยังไม่มีข้อมูลการตรวจเครื่องแต่งกาย</p>
+      </div>
+    </section>
+
+    <!-- ================= เช็คชื่อนักเรียน (GET/POST/PUT/DELETE /api/attendance) ================= -->
+    <section v-if="view === 'attendance'">
+      <h2 class="page-title">✅ เช็คชื่อนักเรียน</h2>
+
+      <div v-if="attendanceError" class="alert alert-error">{{ attendanceError }}</div>
+
+      <div class="card">
+        <form class="form-grid" @submit.prevent="submitAttendance">
+          <div class="field">
+            <label>นักเรียน</label>
+            <select v-model="attendanceForm.student" required>
+              <option value="" disabled>-- เลือกนักเรียน --</option>
+              <option v-for="s in students" :key="s._id" :value="s._id">{{ s.studentId }} - {{ s.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>วันที่</label>
+            <input type="date" v-model="attendanceForm.date" required />
+          </div>
+          <div class="field">
+            <label>สถานะ</label>
+            <select v-model="attendanceForm.status" required>
+              <option value="มา">มา</option>
+              <option value="สาย">สาย</option>
+              <option value="ขาด">ขาด</option>
+              <option value="ลา">ลา</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>ตรวจเครื่องแต่งกาย</label>
+            <select v-model="attendanceForm.uniformPassed">
+              <option :value="true">ผ่าน</option>
+              <option :value="false">ไม่ผ่าน</option>
+            </select>
+          </div>
+          <div class="field" v-if="!attendanceForm.uniformPassed" style="grid-column: 1 / -1;">
+            <label>หมายเหตุการแต่งกาย</label>
+            <input v-model="attendanceForm.uniformNotes" placeholder="เช่น รองเท้าไม่ถูกระเบียบ" />
+          </div>
+          <div class="field" style="flex-direction:row; gap:8px;">
+            <button type="submit" class="btn btn-primary">{{ isEditingAttendance ? 'บันทึกการแก้ไข' : 'บันทึกการเช็คชื่อ' }}</button>
+            <button v-if="isEditingAttendance" type="button" class="btn btn-ghost" @click="resetAttendanceForm">ยกเลิก</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <table v-if="attendanceRecords.length">
+          <thead>
+            <tr><th>วันที่</th><th>นักเรียน</th><th>สถานะ</th><th>ตรวจเครื่องแต่งกาย</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="a in attendanceRecords" :key="a._id">
+              <td>{{ a.date }}</td>
+              <td>{{ a.student ? (a.student.studentId + ' - ' + a.student.name) : '(ไม่พบข้อมูลนักเรียน)' }}</td>
+              <td><span class="badge" :class="'badge-' + a.status">{{ a.status }}</span></td>
+              <td>
+                <span v-if="findUniformRecord(a)" class="badge" :class="findUniformRecord(a).passed ? 'badge-pass' : 'badge-fail'">
+                  {{ findUniformRecord(a).passed ? 'ผ่าน' : 'ไม่ผ่าน' }}
+                </span>
+                <span v-else style="color:var(--muted)">ยังไม่ตรวจ</span>
+              </td>
+              <td class="actions">
+                <button class="btn btn-edit" @click="editAttendance(a)">แก้ไข</button>
+                <button class="btn btn-delete" @click="removeAttendance(a)">ลบ</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="empty-state">ยังไม่มีข้อมูลการเช็คชื่อ</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 3) โค้ด JavaScript แยกเป็นไฟล์ตามฟีเจอร์ ต้องโหลดตามลำดับนี้ -->
+<script src="config.js"></script>       <!-- ค่ากลาง + ฟังก์ชันเรียก API -->
+<script src="students.js"></script>     <!-- ฟีเจอร์: จัดการข้อมูลนักเรียน -->
+<script src="uniform.js"></script>      <!-- ฟีเจอร์: จัดการการตรวจเครื่องแต่งกาย -->
+<script src="attendance.js"></script>   <!-- ฟีเจอร์: เช็คชื่อนักเรียน -->
+<script src="app.js"></script>          <!-- รวมทุกฟีเจอร์ + สร้างแอป (ต้องโหลดทีหลังสุด) -->
+</body>
+</html>
